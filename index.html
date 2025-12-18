@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>화난불닭 정산 시스템</title>
+  <style>
+    body { font-family: 'Pretendard', Arial, sans-serif; background: #f6f7fb; padding: 20px; color: #333; }
+    h2 { margin-top: 0; margin-bottom: 12px; font-size: 18px; border-bottom: 2px solid #ff4d4f; display: inline-block; padding-bottom: 4px; }
+    
+    .container { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+    
+    .box { 
+      background: #ffffff; 
+      border-radius: 12px; 
+      padding: 16px; 
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08); 
+      flex: 1; 
+      min-width: 320px; 
+      height: 480px; 
+      display: flex;
+      flex-direction: column;
+    }
+
+    .input-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 14px; }
+    input[type=number] { width: 60px; padding: 8px; border-radius: 6px; border: 1px solid #ccc; text-align: center; font-weight: bold; }
+    
+    button { width: 100%; margin-top: auto; padding: 12px; border-radius: 8px; border: none; background: #ff4d4f; color: white; font-weight: bold; cursor: pointer; }
+    button:hover { background: #e63e3f; }
+    
+    /* 실시간 주문서 디자인 */
+    #currentReceipt { 
+      background: #fffdf0; 
+      border: 1px dashed #edcc6b; 
+      padding: 15px; 
+      border-radius: 8px; 
+      flex-grow: 1; 
+      overflow-y: auto; 
+    }
+    .receipt-item { 
+      display: grid;
+      grid-template-columns: 2.5fr 1fr 1.5fr; /* 이름, 개수, 가격 정렬 */
+      font-size: 14px; 
+      border-bottom: 1px solid #eee; 
+      padding: 8px 0; 
+    }
+    .receipt-item .price-col { text-align: right; color: #666; }
+    .receipt-header { font-weight: bold; border-bottom: 2px solid #edcc6b; margin-bottom: 5px; padding-bottom: 5px; font-size: 12px; color: #888; }
+    
+    /* 타임라인 */
+    #timeline { 
+      flex-grow: 1; 
+      overflow-y: auto; 
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .receipt-card { 
+      border: 1px solid #e5e7eb; 
+      border-radius: 10px; 
+      padding: 12px; 
+      font-size: 14px; 
+      background: #fff; 
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    
+    .btn-group { display: flex; gap: 5px; }
+    .btn-group button { width: auto; padding: 6px 12px; font-size: 12px; margin: 0; }
+    .btn-edit { background: #555; }
+    .btn-delete { background: #999; }
+    
+    /* 하단 총 정산 */
+    .total-box { margin-top: 24px; width: 100%; height: auto; border-top: 3px solid #ff4d4f; }
+    #summary div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #eee; }
+    #grandTotal { margin-top: 15px; font-size: 26px; color: #ff4d4f; text-align: right; font-weight: 800; }
+    h1{text-align: center;}
+  </style>
+</head>
+<body>
+<h1>2-10 불닭 정산 시스템</h1>
+<div class="container">
+  
+  
+  <div class="box">
+    <h2>주문 입력</h2>
+    <div class="input-row">화난불닭 (600) <input type="number" id="fire" value="0" min="0" oninput="updateCurrent()"></div>
+    <div class="input-row">요구르트 (400) <input type="number" id="yogurt" value="0" min="0" oninput="updateCurrent()"></div>
+    <div class="input-row">눈꽃치즈 (400) <input type="number" id="cheese" value="0" min="0" oninput="updateCurrent()"></div>
+    <div class="input-row">만두 (400) <input type="number" id="dumpling" value="0" min="0" oninput="updateCurrent()"></div>
+    <div class="input-row">불만치욕 세트 (1500) <input type="number" id="set" value="0" min="0" oninput="updateCurrent()"></div>
+    <button id="addBtn" onclick="addReceipt()">주문 저장하기</button>
+  </div>
+
+  <div class="box">
+    <h2>실시간 주문서</h2>
+    <div id="currentReceipt">수량을 입력하면 여기에 표시됩니다.</div>
+  </div>
+
+  <div class="box">
+    <h2>주문 타임라인</h2>
+    <div id="timeline"></div>
+  </div>
+</div>
+
+<div class="box total-box">
+  <h2>판매 총계</h2>
+  <div id="summary"></div>
+  <div id="grandTotal">총 금액: 0원</div>
+  <button style="background:#333; width: auto; align-self: flex-start; margin-top: 20px;" onclick="clearAll()">전체 데이터 초기화</button>
+</div>
+
+<script>
+  const prices = { '화난불닭': 600, '요구르트': 400, '눈꽃치즈': 400, '만두': 400, '불만치욕 세트': 1500 };
+  let receipts = [];
+  let editIndex = null;
+
+  function loadData() {
+    const saved = localStorage.getItem('buldak_data');
+    if (saved) {
+      receipts = JSON.parse(saved);
+      renderAll();
+    }
+  }
+
+  function saveData() {
+    localStorage.setItem('buldak_data', JSON.stringify(receipts));
+  }
+
+  // 실시간 주문서 업데이트 (이름, 개수, 가격 표시)
+  function updateCurrent() {
+    const items = getCurrentInputItems();
+    const box = document.getElementById('currentReceipt');
+    
+    if (items.length === 0) {
+      box.innerHTML = '수량을 입력하면 여기에 표시됩니다.';
+      return;
+    }
+
+    let html = `
+      <div class="receipt-item receipt-header">
+        <span>메뉴명</span>
+        <span>개수</span>
+        <span class="price-col">금액</span>
+      </div>`;
+    
+    let subtotal = 0;
+    items.forEach(i => {
+      let itemTotal = i.qty * i.price;
+      subtotal += itemTotal;
+      html += `
+        <div class="receipt-item">
+          <span>${i.name}</span>
+          <span>${i.qty}개</span>
+          <span class="price-col">${itemTotal}원</span>
+        </div>`;
+    });
+    
+    html += `<div style="margin-top:20px; text-align:right; font-size:18px; font-weight:bold; color:#ff4d4f; border-top:2px solid #edcc6b; padding-top:10px;">합계: ${subtotal}원</div>`;
+    box.innerHTML = html;
+  }
+
+  function getCurrentInputItems() {
+    const items = [];
+    const mapping = [['화난불닭', 'fire'], ['요구르트', 'yogurt'], ['눈꽃치즈', 'cheese'], ['만두', 'dumpling'], ['불만치욕 세트', 'set']];
+    mapping.forEach(([name, id]) => {
+      const qty = Number(document.getElementById(id).value);
+      if(qty > 0) items.push({ name, qty, price: prices[name] });
+    });
+    return items;
+  }
+
+  function addReceipt() {
+    const items = getCurrentInputItems();
+    if (items.length === 0) return alert("항목을 입력해주세요!");
+
+    if (editIndex !== null) {
+      receipts[editIndex] = items;
+      editIndex = null;
+      document.getElementById('addBtn').textContent = "주문 저장하기";
+    } else {
+      receipts.push(items);
+    }
+
+    saveData();
+    renderAll();
+    resetInputs();
+    updateCurrent();
+  }
+
+  function renderAll() {
+    const tl = document.getElementById('timeline');
+    tl.innerHTML = '';
+    receipts.forEach((r, idx) => {
+      let total = r.reduce((s, i) => s + i.qty * i.price, 0);
+      tl.innerHTML += `
+        <div class="receipt-card">
+          <span>#${idx + 1} 주문: <strong>${total}원</strong></span>
+          <div class="btn-group">
+            <button class="btn-edit" onclick="editReceipt(${idx})">수정</button>
+            <button class="btn-delete" onclick="dangerDelete(${idx})">삭제</button>
+          </div>
+        </div>`;
+    });
+
+    const sum = {};
+    let grandTotal = 0;
+    Object.keys(prices).forEach(k => sum[k] = 0);
+    receipts.forEach(r => r.forEach(i => { sum[i.name] += i.qty; grandTotal += i.qty * i.price; }));
+
+    const sBox = document.getElementById('summary');
+    sBox.innerHTML = '';
+    Object.keys(sum).forEach(k => {
+      sBox.innerHTML += `<div><span>${k}</span> <span>${sum[k]}개 (${sum[k]*prices[k]}원)</span></div>`;
+    });
+    document.getElementById('grandTotal').textContent = `총 판매액: ${grandTotal}원`;
+  }
+
+  function editReceipt(idx) {
+    const r = receipts[idx];
+    editIndex = idx;
+    resetInputs();
+    r.forEach(i => {
+      const map = { '화난불닭':'fire','요구르트':'yogurt','눈꽃치즈':'cheese','만두':'dumpling','불만치욕 세트':'set' };
+      document.getElementById(map[i.name]).value = i.qty;
+    });
+    document.getElementById('addBtn').textContent = "수정 완료";
+    updateCurrent();
+  }
+
+  function dangerDelete(idx) {
+    if(confirm("이 주문을 삭제하시겠습니까?")) {
+      receipts.splice(idx, 1);
+      saveData();
+      renderAll();
+    }
+  }
+
+  function clearAll() {
+    if(confirm("오늘의 모든 데이터를 지울까요? (새로운 장사를 시작할 때 사용)")) {
+      receipts = [];
+      saveData();
+      renderAll();
+      resetInputs();
+      updateCurrent();
+    }
+  }
+
+  function resetInputs() {
+    ['fire','yogurt','cheese','dumpling','set'].forEach(id => document.getElementById(id).value = 0);
+  }
+
+  window.onload = loadData;
+</script>
+</body>
+</html>
